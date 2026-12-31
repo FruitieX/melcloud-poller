@@ -9,8 +9,6 @@ use ureq::Agent;
 
 pub const DEFAULT_URL: &str = "https://app.melcloud.com/Mitsubishi.Wifi.Client";
 
-/// A device that has not reported for this long only has old values.
-const STALE: chrono::Duration = chrono::Duration::minutes(15);
 /// `LabelType` of an energy report with one value per day.
 const DAILY: i64 = 1;
 
@@ -18,6 +16,8 @@ const DAILY: i64 = 1;
 pub enum Error {
     /// MELCloud refused the email and password.
     LoginRefused(String),
+    /// MELCloud limits this account's requests.
+    RateLimited,
     Http(ureq::Error),
     Unexpected(String),
 }
@@ -26,6 +26,7 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Error::LoginRefused(id) => write!(f, "login refused (ErrorId {id})"),
+            Error::RateLimited => write!(f, "MELCloud limits our requests"),
             Error::Http(e) => write!(f, "{e}"),
             Error::Unexpected(e) => write!(f, "unexpected answer: {e}"),
         }
@@ -36,7 +37,10 @@ impl std::error::Error for Error {}
 
 impl From<ureq::Error> for Error {
     fn from(e: ureq::Error) -> Self {
-        Error::Http(e)
+        match e {
+            ureq::Error::StatusCode(429) => Error::RateLimited,
+            e => Error::Http(e),
+        }
     }
 }
 
@@ -80,15 +84,15 @@ pub struct State {
     pub operation_mode: i64,
     pub room_temperature: f64,
     pub set_temperature: f64,
-    offline: bool,
     /// UTC, without an offset.
     last_communication: NaiveDateTime,
 }
 
 impl State {
-    /// MELCloud keeps serving the last values while a unit is offline.
-    pub fn is_current(&self, now: DateTime<Utc>) -> bool {
-        !self.offline && now - self.last_communication.and_utc() <= STALE
+    /// When the unit sent these values. MELCloud keeps serving them while the unit is offline, and its `Offline`
+    /// flag is no help: it is also set when nobody has asked for the unit in the last few minutes.
+    pub fn reported_at(&self) -> DateTime<Utc> {
+        self.last_communication.and_utc()
     }
 
     pub fn mode(&self) -> &'static str {

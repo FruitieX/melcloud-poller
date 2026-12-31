@@ -1,4 +1,5 @@
 use std::{
+    collections::HashMap,
     env,
     process::exit,
     sync::{Arc, atomic::AtomicBool},
@@ -6,14 +7,18 @@ use std::{
     time::{Duration, Instant},
 };
 
-use chrono::{Days, NaiveDate, Utc};
+use chrono::{DateTime, Days, NaiveDate, TimeDelta, Utc};
 use chrono_tz::Tz;
 use melcloud_poller::{
     line,
     melcloud::{Client, DEFAULT_URL, Device, Error},
 };
 
-const STATE_EVERY: Duration = Duration::from_secs(5 * 60);
+/// Home Assistant's default for MELCloud. Accounts that ask much more often get blocked for hours.
+const STATE_EVERY: Duration = Duration::from_secs(15 * 60);
+const RATE_LIMIT_PAUSE: Duration = Duration::from_secs(2 * 3600);
+/// Log a unit as silent after this long.
+const SILENT: TimeDelta = TimeDelta::hours(1);
 const ENERGY_EVERY: Duration = Duration::from_secs(6 * 3600);
 /// Each energy update rewrites the last days, because a unit that was offline reports late.
 const ENERGY_DAYS: Days = Days::new(10);
@@ -38,6 +43,8 @@ struct Poller {
     token: String,
     tz: Tz,
     silent: bool,
+    /// The newest report written per device id.
+    written: HashMap<i64, DateTime<Utc>>,
 }
 
 impl Poller {
@@ -56,13 +63,15 @@ impl Poller {
     fn write_state(&mut self) -> Result<(), Error> {
         let now = Utc::now();
         let mut lines = Vec::new();
+        let mut reports = Vec::new();
         for device in &self.devices {
             let state = self.cloud.state(device)?;
-            if state.is_current(now) {
-                lines.push(line::state(&device.name, &state, now));
+            reports.push((device.id, state.reported_at()));
+            if self.written.get(&device.id) != Some(&state.reported_at()) {
+                lines.push(line::state(&device.name, &state));
             }
         }
-        let silent = lines.len() < self.devices.len();
+        let silent = reports.iter().any(|(_, at)| now - *at > SILENT);
         if silent != self.silent {
             self.silent = silent;
             println!(
@@ -74,7 +83,9 @@ impl Poller {
                 }
             );
         }
-        self.write(&lines)
+        self.write(&lines)?;
+        self.written.extend(reports);
+        Ok(())
     }
 
     fn write_energy(&mut self, since: NaiveDate) -> Result<(), Error> {
@@ -143,6 +154,7 @@ fn main() {
             exit(2)
         }),
         silent: false,
+        written: HashMap::new(),
     };
 
     let args: Vec<String> = env::args().skip(1).collect();
@@ -175,6 +187,10 @@ fn main() {
             Err(e @ Error::LoginRefused(_)) => {
                 eprintln!("{e}, next try in an hour");
                 LOGIN_RETRY
+            }
+            Err(e @ Error::RateLimited) => {
+                eprintln!("{e}, next try in two hours");
+                RATE_LIMIT_PAUSE
             }
             Err(e) => {
                 eprintln!("poll failed: {e}");

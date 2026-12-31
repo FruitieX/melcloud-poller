@@ -7,7 +7,7 @@ use std::{
     thread,
 };
 
-use chrono::{Duration, NaiveDate, TimeZone, Utc};
+use chrono::NaiveDate;
 use melcloud_poller::{
     line,
     melcloud::{Client, Error},
@@ -110,12 +110,9 @@ fn finds_nested_units_and_logs_in_again_when_the_session_expires() {
     assert_eq!(names, ["Living room", "Office"]);
 
     let state = cloud.state(&units[0]).unwrap();
-    let now = Utc.with_ymd_and_hms(2026, 7, 1, 12, 5, 0).unwrap();
-    assert!(state.is_current(now));
-    assert!(!state.is_current(now + Duration::minutes(20)));
     assert_eq!(
-        line::state("Living room", &state, now),
-        r#"ac,device=Living\ room power=true,mode="cool",room_temperature=23.5,set_temperature=21.0 1782907500"#
+        line::state("Living room", &state),
+        r#"ac,device=Living\ room power=true,mode="cool",room_temperature=23.5,set_temperature=21.0 1782907200"#
     );
     assert_eq!(
         *log.lock().unwrap(),
@@ -137,6 +134,13 @@ fn reports_a_refused_login() {
         matches!(&error, Error::LoginRefused(id) if id == "1"),
         "{error}"
     );
+}
+
+#[test]
+fn recognises_the_rate_limit() {
+    let (url, _) = serve(vec![login("one"), (429, "{}".into())]);
+    let error = client(url).devices().unwrap_err();
+    assert!(matches!(error, Error::RateLimited), "{error}");
 }
 
 #[test]

@@ -1,6 +1,6 @@
 //! InfluxDB line protocol, with timestamps in seconds.
 
-use chrono::{DateTime, Datelike, Days, Months, NaiveDate, NaiveTime, TimeZone, Utc};
+use chrono::{Datelike, Days, Months, NaiveDate, NaiveTime, TimeZone};
 use chrono_tz::Tz;
 
 use crate::melcloud::{EnergyReport, State};
@@ -13,7 +13,8 @@ fn tag(value: &str) -> String {
         .replace(' ', "\\ ")
 }
 
-pub fn state(device: &str, state: &State, now: DateTime<Utc>) -> String {
+/// Stamped with the time the unit reported.
+pub fn state(device: &str, state: &State) -> String {
     format!(
         "ac,device={} power={},mode=\"{}\",room_temperature={:?},set_temperature={:?} {}",
         tag(device),
@@ -21,7 +22,7 @@ pub fn state(device: &str, state: &State, now: DateTime<Utc>) -> String {
         state.mode(),
         state.room_temperature,
         state.set_temperature,
-        now.timestamp()
+        state.reported_at().timestamp()
     )
 }
 
