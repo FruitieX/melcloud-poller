@@ -1,6 +1,6 @@
 //! InfluxDB line protocol, with timestamps in seconds.
 
-use chrono::{Datelike, Days, Months, NaiveDate, NaiveTime, TimeZone};
+use chrono::{Days, NaiveDate, NaiveTime, TimeZone};
 use chrono_tz::Tz;
 
 use crate::melcloud::{EnergyReport, State};
@@ -48,13 +48,18 @@ pub fn energy(device: &str, report: &EnergyReport, tz: Tz) -> Vec<String> {
     lines
 }
 
-/// Splits a range of dates (both included) at month boundaries.
-pub fn months(mut first: NaiveDate, last: NaiveDate) -> Vec<(NaiveDate, NaiveDate)> {
-    let mut ranges = Vec::new();
+/// Days in one energy report. MELCloud only answers day by day for about a month: shorter reports can be hourly or
+/// labelled by weekday, longer ones are monthly.
+const WINDOW: Days = Days::new(28);
+
+/// Full windows (both dates included) back from `last`, until `first` is covered. Oldest first.
+pub fn windows(first: NaiveDate, mut last: NaiveDate) -> Vec<(NaiveDate, NaiveDate)> {
+    let mut windows = Vec::new();
     while first <= last {
-        let next = first.with_day(1).unwrap() + Months::new(1);
-        ranges.push((first, last.min(next - Days::new(1))));
-        first = next;
+        let before = last - WINDOW;
+        windows.push((before + Days::new(1), last));
+        last = before;
     }
-    ranges
+    windows.reverse();
+    windows
 }

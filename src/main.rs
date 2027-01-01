@@ -92,7 +92,7 @@ impl Poller {
         let today = Utc::now().with_timezone(&self.tz).date_naive();
         let mut lines = Vec::new();
         for device in &self.devices {
-            for (first, last) in line::months(since, today) {
+            for (first, last) in line::windows(since, today) {
                 if let Some(report) = self.cloud.energy(device, first, last)? {
                     lines.extend(line::energy(&device.name, &report, self.tz));
                 }

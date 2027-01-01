@@ -234,7 +234,7 @@ impl Client {
         self.call(&path, None)
     }
 
-    /// Daily energy between two dates in the same month (longer reports are not daily).
+    /// Daily energy between two dates, which must be one of [`crate::line::windows`].
     /// `None` when MELCloud has no data for them.
     pub fn energy(
         &mut self,

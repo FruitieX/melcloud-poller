@@ -172,13 +172,16 @@ fn stamps_energy_at_local_midnight() {
 }
 
 #[test]
-fn splits_ranges_by_month() {
+fn asks_for_full_windows_even_early_in_the_month() {
     assert_eq!(
-        line::months(date("2026-11-20"), date("2027-01-05")),
+        line::windows(date("2026-12-22"), date("2027-01-01")),
+        [(date("2026-12-05"), date("2027-01-01"))]
+    );
+    assert_eq!(
+        line::windows(date("2026-12-04"), date("2027-01-01")),
         [
-            (date("2026-11-20"), date("2026-11-30")),
-            (date("2026-12-01"), date("2026-12-31")),
-            (date("2027-01-01"), date("2027-01-05")),
+            (date("2026-11-07"), date("2026-12-04")),
+            (date("2026-12-05"), date("2027-01-01")),
         ]
     );
 }
